@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mapas do Core Keeper</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <aside id="panel">
+    <header class="brand">
+      <img src="/static/icon.svg" alt="" width="30" height="30">
+      <div>
+        <h1>Mapas do Core Keeper</h1>
+        <p id="save-path" class="muted"></p>
+      </div>
+      <button id="close-panel" class="icon-button only-narrow" aria-label="Fechar painel">✕</button>
+    </header>
+
+    <section>
+      <div class="section-head">
+        <h2>Mundos</h2>
+        <button id="rescan" class="icon-button" title="Procurar os saves de novo" aria-label="Procurar os saves de novo">⟳</button>
+      </div>
+      <select id="save-select" hidden aria-label="Pasta de saves"></select>
+      <ul id="worlds" class="worlds"></ul>
+    </section>
+
+    <section id="layers-section" hidden>
+      <h2>Camadas</h2>
+      <div id="terrain-controls" hidden>
+        <label class="layer-row strong">
+          <input type="checkbox" id="terrain-toggle">
+          <span>
+            <span class="name">Revelar o mapa inteiro</span>
+            <span id="terrain-meta" class="meta">Todo o terreno que o jogo já gerou, lido do arquivo do mundo.</span>
+          </span>
+        </label>
+        <label class="check sub"><input type="checkbox" id="dim-toggle"> Escurecer o que ainda não foi explorado</label>
+      </div>
+      <p class="subhead">Mapas explorados</p>
+      <ul id="layers" class="layers"></ul>
+    </section>
+
+    <section id="search-section" hidden>
+      <h2>Buscar no mapa</h2>
+      <input type="search" id="search" placeholder="Chefe, marco, baú, mercador…" autocomplete="off" aria-label="Buscar no mapa">
+      <ul id="search-results" class="results"></ul>
+    </section>
+
+    <section id="legend-section" hidden>
+      <div class="section-head">
+        <h2>Legenda</h2>
+        <button id="legend-all" class="small-button">Mostrar tudo</button>
+      </div>
+      <ul id="legend" class="legend-list"></ul>
+      <p class="subhead">Biomas</p>
+      <ul id="biomes" class="biomes"></ul>
+    </section>
+
+    <section id="view-section" hidden>
+      <h2>Visualização</h2>
+      <div class="segmented" role="radiogroup" aria-label="Cores">
+        <label><input type="radio" name="mode" value="color" checked><span>Cores do jogo</span></label>
+        <label><input type="radio" name="mode" value="heat"><span>Recência</span></label>
+      </div>
+      <div id="heat-legend" class="heat-legend" hidden>
+        <div class="ramp"></div>
+        <div class="legend-labels"><span id="heat-old"></span><span id="heat-new"></span></div>
+      </div>
+      <label class="check"><input type="checkbox" id="grid"> Grade e coordenadas</label>
+      <label class="check"><input type="checkbox" id="auto-refresh"> Atualizar quando o jogo salvar</label>
+    </section>
+
+    <section id="timeline-section" hidden>
+      <div class="section-head">
+        <h2>Linha do tempo</h2>
+        <button id="play" class="small-button">▶ Reproduzir</button>
+      </div>
+      <input type="range" id="timeline" min="0" max="1000" value="1000" aria-label="Linha do tempo">
+      <p id="timeline-date" class="muted small"></p>
+    </section>
+
+    <section id="export-section" hidden>
+      <h2>Exportar imagem</h2>
+      <div class="row">
+        <select id="export-scale" aria-label="Tamanho">
+          <option value="1">1 px por bloco</option>
+          <option value="2">2 px por bloco</option>
+          <option value="4" selected>4 px por bloco</option>
+          <option value="8">8 px por bloco</option>
+        </select>
+        <button id="export" class="small-button">Baixar PNG</button>
+      </div>
+      <label class="check"><input type="checkbox" id="export-markers" checked> Incluir marcadores</label>
+    </section>
+
+    <footer id="status" class="muted" role="status"></footer>
+  </aside>
+
+  <main id="viewport">
+    <canvas id="map"></canvas>
+    <button id="open-panel" class="floating only-narrow">☰ Mapa</button>
+    <div id="tooltip" class="tooltip" hidden></div>
+    <div id="readout" class="readout" hidden></div>
+    <div id="empty" class="empty" hidden></div>
+    <div class="zoom">
+      <button id="zoom-in" aria-label="Aproximar" title="Aproximar (+)">+</button>
+      <button id="zoom-out" aria-label="Afastar" title="Afastar (−)">−</button>
+      <button id="fit" aria-label="Enquadrar o mapa" title="Enquadrar o mapa">⤢</button>
+    </div>
+  </main>
+</body>
+</html>
