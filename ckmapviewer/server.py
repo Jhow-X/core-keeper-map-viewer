@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import threading
 from http import HTTPStatus
@@ -10,13 +11,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import gamedata, terrain
+from . import gamedata, inventory, terrain
 from .saves import MapCache, MapFormatError, SaveDir, find_save_dirs, load_save_dir
 from .world import WorldFormatError, read_world
 
 STATIC = Path(__file__).with_name("static")
 
 STATIC_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+
+ICONS = Path(__file__).with_name("data") / "items.png"
+
+MAX_BODY = 1 << 20
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
 class WorldCache:
@@ -76,6 +82,18 @@ class Library:
             self.scan()
 
 
+def host_name(header: str) -> str:
+    """The Host header without its port ("[::1]:8765" -> "[::1]")."""
+    if header.startswith("["):
+        return header.split("]")[0] + "]"
+    return header.rsplit(":", 1)[0]
+
+
+def sentence(error: Exception) -> str:
+    text = str(error)
+    return text[:1].upper() + text[1:] + "."
+
+
 def make_handler(library: Library):
     class Handler(BaseHTTPRequestHandler):
         server_version = "CKMapViewer"
@@ -99,10 +117,98 @@ def make_handler(library: Library):
                     self.send_map(query, with_images=query.get("images") != "0")
                 elif url.path == "/api/world":
                     self.send_world(query)
+                elif url.path == "/api/items":
+                    self.send_json({**gamedata.item_tables(), "icons": ICONS.stat().st_mtime_ns if ICONS.is_file() else None})
+                elif url.path == "/data/items.png" and ICONS.is_file():
+                    self.send_bytes(ICONS.read_bytes(), "image/png")
+                elif url.path == "/api/game":
+                    self.send_json({"running": inventory.game_running()})
+                elif url.path == "/api/inventory":
+                    self.send_inventory(query)
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+        def do_POST(self):
+            url = urlparse(self.path)
+            query = {key: values[-1] for key, values in parse_qs(url.query).items()}
+            try:
+                if url.path != "/api/inventory":
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                refusal = self.write_refusal()
+                if refusal:
+                    self.send_json({"error": refusal}, HTTPStatus.FORBIDDEN)
+                    return
+                self.save_inventory(query)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def write_refusal(self) -> str | None:
+            """
+            Only this computer's own page may change saves: not other machines
+            (HOST=0.0.0.0), not other sites in the browser (the custom header
+            needs a CORS preflight this server never grants) and not DNS
+            rebinding (the Host header must be a local name).
+            """
+            try:
+                if not ipaddress.ip_address(self.client_address[0].split("%")[0]).is_loopback:
+                    return "Só dá para editar saves no próprio computador que roda o visualizador."
+            except ValueError:
+                return "Endereço de origem desconhecido."
+            if host_name(self.headers.get("Host") or "") not in LOCAL_HOSTS:
+                return "Pedido recusado (Host)."
+            origin = self.headers.get("Origin")
+            if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                return "Pedido recusado (Origin)."
+            if self.headers.get("X-CKMap") != "1":
+                return "Pedido recusado."
+            return None
+
+        def character(self, query: dict):
+            number = query.get("char", "")
+            if not number.isdigit():
+                return None
+            return library.find(query.get("save", ""), lambda save: save.character(int(number)))
+
+        def send_inventory(self, query: dict):
+            character = self.character(query)
+            if character is None or not character.path.exists():
+                self.send_json({"error": "Personagem não encontrado."}, HTTPStatus.NOT_FOUND)
+                return
+            try:
+                body = inventory.read_inventory(character.path)
+            except inventory.InventoryError as error:
+                self.send_json({"error": str(error)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+                return
+            body.update(name=character.name, gameRunning=inventory.game_running(), backupDir=str(inventory.backup_root()))
+            self.send_json(body)
+
+        def save_inventory(self, query: dict):
+            character = self.character(query)
+            if character is None or not character.path.exists():
+                self.send_json({"error": "Personagem não encontrado."}, HTTPStatus.NOT_FOUND)
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= MAX_BODY:
+                self.send_json({"error": "Pedido vazio ou grande demais."}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                request = json.loads(self.rfile.read(length))
+                if not isinstance(request, dict):
+                    raise ValueError
+                result = inventory.write_inventory(character.path, query.get("save", ""), request.get("signature", ""), request.get("slots"))
+            except ValueError:
+                self.send_json({"error": "JSON inválido."}, HTTPStatus.BAD_REQUEST)
+            except inventory.ConflictError as error:
+                self.send_json({"error": sentence(error)}, HTTPStatus.CONFLICT)
+            except inventory.InventoryError as error:
+                self.send_json({"error": sentence(error)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            except OSError as error:
+                self.send_json({"error": f"Não deu para gravar: {error}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            else:
+                self.send_json(result)
 
         def send_map(self, query: dict, with_images: bool):
             source = library.find(query.get("save", ""), lambda save: save.source(query.get("source", "")))

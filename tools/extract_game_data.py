@@ -3,7 +3,11 @@
 - the map colour of each (tileset, tile type), from the TileTypeColorTable asset;
 - the ObjectID, Tileset and TileType enums, from Pug.Base.dll;
 - English and Brazilian Portuguese names (items, bosses, biomes, map
-  markers), from the I2Languages localization asset.
+  markers), from the I2Languages localization asset;
+- every item a player can carry (type, stackable, durability, rarity) and
+  its icon, from the object prefabs in the game's addressables bundle. The
+  icons go to ckmapviewer/data/items.png, which stays out of git: they are
+  the game's art.
 
 Run it again after a game update: ``make game-data``. Needs UnityPy and
 dnfile (requirements-dev.txt).
@@ -20,6 +24,7 @@ from pathlib import Path
 
 import dnfile
 import UnityPy
+from PIL import Image
 
 STEAM_LIBRARIES = (
     "~/.steam/steam/steamapps/common/Core Keeper",
@@ -33,6 +38,11 @@ NAME_PREFIXES = ("Items/", "Names/", "BiomeNames/", "MapMarkers/")
 LANGUAGES = {"en": "en", "pt-BR": "pt-BR"}
 
 OUT = Path(__file__).resolve().parent.parent / "ckmapviewer" / "data" / "game_data.json"
+
+ITEM_BUNDLE = "defaultlocalgroup_assets_all.bundle"
+# Object types that never sit in an inventory.
+NOT_ITEMS = {"NonObtainable", "Creature", "PlayerType"}
+ATLAS_WIDTH = 512
 
 
 def find_game() -> Path | None:
@@ -170,6 +180,60 @@ def enums(game: Path, wanted: tuple[str, ...]) -> dict[str, dict[int, str]]:
     return result
 
 
+def item_bundle(game: Path) -> Path:
+    aa = game / "CoreKeeper_Data" / "StreamingAssets" / "aa"
+    # One folder per build target: StandaloneLinux64, StandaloneWindows64, ...
+    for folder in sorted(aa.iterdir()) if aa.is_dir() else []:
+        if (folder / ITEM_BUNDLE).is_file():
+            return folder / ITEM_BUNDLE
+    raise SystemExit(f"{ITEM_BUNDLE} não encontrado em {aa}")
+
+
+def items(game: Path, object_names: dict[int, str], object_types: dict[int, str], english: dict[str, str]):
+    """
+    The carriable items, as rows [id, type, stackable, initial amount, rarity,
+    icon x, y, w, h], plus the icon atlas. Taken from each object's
+    EntityMonoBehaviourData (its ObjectInfo), variation 0 only.
+    """
+    env = UnityPy.load(str(item_bundle(game)))
+    by_path = {obj.path_id: obj for obj in env.objects}
+    found: dict[int, tuple[dict, Image.Image]] = {}
+    for obj in env.objects:
+        if obj.type.name != "MonoBehaviour":
+            continue
+        info = obj.read_typetree().get("objectInfo")
+        if not info or info["variation"] != 0 or info["objectID"] in found:
+            continue
+        name = object_names.get(info["objectID"])
+        icon = by_path.get(info["icon"]["m_PathID"])
+        if name is None or icon is None or object_types.get(info["objectType"]) in NOT_ITEMS or f"Items/{name}" not in english:
+            continue
+        # Weapon and tool icons are 40x40 with the art in the middle: keep only the art.
+        image = icon.read().image.convert("RGBA")
+        bbox = image.getbbox()
+        if bbox:
+            found[info["objectID"]] = (info, image.crop(bbox))
+
+    # Shelf packing, tallest first; almost every icon is 16x16.
+    order = sorted(found, key=lambda object_id: (-found[object_id][1].height, object_id))
+    places, x, y, shelf = {}, 0, 0, 0
+    for object_id in order:
+        image = found[object_id][1]
+        if x + image.width > ATLAS_WIDTH:
+            x, y, shelf = 0, y + shelf, 0
+        places[object_id] = (x, y)
+        x += image.width
+        shelf = max(shelf, image.height)
+    atlas = Image.new("RGBA", (ATLAS_WIDTH, y + shelf))
+    rows = []
+    for object_id in sorted(found):
+        info, image = found[object_id]
+        x, y = places[object_id]
+        atlas.paste(image, (x, y))
+        rows.append([object_id, info["objectType"], int(bool(info["isStackable"])), info["initialAmount"], info["rarity"], x, y, image.width, image.height])
+    return rows, atlas
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--game", type=Path, help="pasta do jogo (a que tem CoreKeeper_Data)")
@@ -181,9 +245,10 @@ def main() -> int:
         return 1
 
     assets = mono_behaviours(game, {"TileTypeColorTable", "I2Languages"})
-    enum_values = enums(game, ("ObjectID", "Tileset", "TileType"))
+    enum_values = enums(game, ("ObjectID", "Tileset", "TileType", "ObjectType", "Rarity"))
     names = localization(assets["I2Languages"])
     objects = enum_values["ObjectID"]
+    item_rows, atlas = items(game, objects, enum_values["ObjectType"], names["en"])
     # Only the item names of things that can be on the map.
     item_names = {f"Items/{name}" for name in objects.values()}
     for code in names:
@@ -198,11 +263,17 @@ def main() -> int:
         "tilesets": {str(k): v for k, v in sorted(enum_values["Tileset"].items())},
         "tileTypes": {str(k): v for k, v in sorted(enum_values["TileType"].items())},
         "objects": {str(k): v for k, v in sorted(objects.items())},
+        "objectTypes": {str(k): v for k, v in sorted(enum_values["ObjectType"].items())},
+        "rarities": {str(k): v for k, v in sorted(enum_values["Rarity"].items())},
+        # [id, type, stackable, initial amount, rarity, icon x, y, w, h]
+        "items": item_rows,
+        "iconAtlas": [atlas.width, atlas.height],
         "names": {code: dict(sorted(terms.items())) for code, terms in names.items()},
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"{args.out}: {len(data['tileColors'])} cores, {len(objects)} objetos, "
+    atlas.save(args.out.with_name("items.png"), optimize=True)
+    print(f"{args.out}: {len(data['tileColors'])} cores, {len(objects)} objetos, {len(item_rows)} itens com ícone, "
           + ", ".join(f"{len(terms)} nomes em {code}" for code, terms in names.items()))
     return 0
 

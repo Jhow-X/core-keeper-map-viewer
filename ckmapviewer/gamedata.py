@@ -104,8 +104,13 @@ COLORS = {
 }
 
 
-@functools.lru_cache(maxsize=1)
 def load() -> dict:
+    # Keyed on the file's mtime so `make game-data` takes effect without a restart.
+    return _load(DATA.stat().st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=1)
+def _load(mtime: int) -> dict:
     return json.loads(DATA.read_text(encoding="utf-8"))
 
 
@@ -209,3 +214,67 @@ def biome_color(tileset_name: str) -> list[int] | None:
         if (tileset, tile_type) in colors:
             return list(colors[(tileset, tile_type)][:3])
     return None
+
+
+# ---- Items (inventory editor) -----------------------------------------------
+
+TYPE_LABELS = {
+    "NonUsable": "Material", "Helm": "Capacete", "BreastArmor": "Peitoral", "PantsArmor": "Calças",
+    "Necklace": "Colar", "Ring": "Anel", "Offhand": "Mão secundária", "Bag": "Bolsa", "Lantern": "Lanterna",
+    "Pouch": "Algibeira", "MeleeWeapon": "Arma corpo a corpo", "RangeWeapon": "Arma de longo alcance",
+    "SummoningWeapon": "Arma de invocação", "ThrowingWeapon": "Arma de arremesso", "Shovel": "Pá", "Hoe": "Enxada",
+    "CastingItem": "Item mágico", "MiningPick": "Picareta", "PaintTool": "Pincel", "FishingRod": "Vara de pescar",
+    "BugNet": "Rede de insetos", "Sledge": "Marreta", "RoofingTool": "Ferramenta de telhado", "DrillTool": "Furadeira",
+    "BeamWeapon": "Arma de raio", "PlaceablePrefab": "Construção e objetos", "Critter": "Bichinho", "Pet": "Pet",
+    "Eatable": "Comida", "WaterCan": "Regador", "Bucket": "Balde", "Seeder": "Semeadeira", "Valuable": "Valioso",
+    "UniqueCraftingComponent": "Componente especial", "KeyItem": "Item-chave", "Instrument": "Instrumento",
+    "TrainingDummy": "Boneco de treino",
+}
+
+RARITY_LABELS = {-1: "Ruim", 0: "Comum", 1: "Incomum", 2: "Raro", 3: "Épico", 4: "Lendário"}
+
+
+def items() -> dict[int, dict]:
+    """The carriable items by object id (rows written by tools/extract_game_data.py)."""
+    return _items(DATA.stat().st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=1)
+def _items(mtime: int) -> dict[int, dict]:
+    data = load()
+    types = data.get("objectTypes", {})
+    return {
+        row[0]: {"type": row[1], "typeName": types.get(str(row[1]), ""), "stackable": bool(row[2]), "initial": row[3], "rarity": row[4], "icon": row[5:9]}
+        for row in data.get("items", [])
+    }
+
+
+def object_name(object_id: int) -> str:
+    return load()["objects"].get(str(object_id), "")
+
+
+def object_type_id(name: str) -> int | None:
+    return next((int(k) for k, v in load().get("objectTypes", {}).items() if v == name), None)
+
+
+def item_label(object_id: int) -> str:
+    name = object_name(object_id)
+    return text(f"Items/{name}") or spelled_out(name) or f"Objeto {object_id}"
+
+
+def item_tables() -> dict:
+    """The item catalogue for the page: [id, name, English name, type, stackable, initial amount, rarity, icon x, y, w, h]."""
+    data = load()
+    names = data["names"]
+    rows = []
+    for object_id, item in sorted(items().items()):
+        name = object_name(object_id)
+        english = names.get("en", {}).get(f"Items/{name}") or spelled_out(name)
+        rows.append([object_id, names.get(LANGUAGE, {}).get(f"Items/{name}") or english, english, item["type"],
+                     int(item["stackable"]), item["initial"], item["rarity"], *item["icon"]])
+    return {
+        "items": rows,
+        "atlas": data.get("iconAtlas"),
+        "types": {k: TYPE_LABELS.get(v, spelled_out(v)) for k, v in data.get("objectTypes", {}).items()},
+        "rarities": RARITY_LABELS,
+    }

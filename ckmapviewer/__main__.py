@@ -29,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for save_id, path in found:
         print(f"Saves: {path}")
+    if not (Path(__file__).with_name("data") / "items.png").is_file():
+        print("Ícones dos itens não encontrados: rode `make game-data` para o editor de inventário mostrá-los.")
 
     server = serve(roots, args.host, args.port)
     host, port = server.server_address[:2]

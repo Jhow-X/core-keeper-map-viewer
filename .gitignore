@@ -4,3 +4,6 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# Ícones dos itens: arte do jogo, gerada por `make game-data`.
+ckmapviewer/data/items.png

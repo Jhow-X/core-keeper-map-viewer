@@ -1,6 +1,7 @@
 import { Viewport } from "./view.js";
 import { PART, decodePart, forgetVariants, layerBounds, paintPart, pixelAt, sortedStamps, stampDate } from "./layers.js";
 import { Markers, drawBadge } from "./markers.js";
+import { initInventory, selectedCharacter, showInventory } from "./inventory.js";
 
 const REFRESH_MS = 5000;
 const HIGHLIGHT_MS = 3500;
@@ -51,6 +52,7 @@ init();
 
 async function init() {
   wireUi();
+  initInventory();
   try {
     state.tables = await fetchJson("/api/gamedata");
   } catch (error) {
@@ -60,8 +62,22 @@ async function init() {
   const defaults = state.tables.categories.filter((c) => c.visible).map((c) => c.id);
   state.markers.visible = new Set(prefs.categories ?? defaults);
   renderBiomes();
+  document.body.classList.toggle("mode-inventory", prefs.tool === "inventory");
   await loadSaves();
+  setMode(prefs.tool === "inventory" ? "inventory" : "map");
   setInterval(checkUpdates, REFRESH_MS);
+}
+
+/** The two tools share the panel: the map, and the inventory editor. */
+function setMode(mode) {
+  const inventory = mode === "inventory";
+  document.body.classList.toggle("mode-inventory", inventory);
+  $("tab-map").setAttribute("aria-selected", String(!inventory));
+  $("tab-inventory").setAttribute("aria-selected", String(inventory));
+  prefs.tool = mode;
+  savePrefs();
+  showInventory(inventory, state.save, prefs.character);
+  if (!inventory) viewport.resize();
 }
 
 async function loadSaves() {
@@ -165,7 +181,7 @@ async function loadLayer(layer, token) {
 
 /** The game rewrites its files while you play; reload the ones that changed. */
 async function checkUpdates() {
-  if (!state.autoRefresh || !state.world || state.checking || state.layers.some((layer) => layer.loading)) return;
+  if (!state.autoRefresh || !state.world || state.checking || document.body.classList.contains("mode-inventory") || state.layers.some((layer) => layer.loading)) return;
   state.checking = true;
   const token = state.loadToken;
   let changed = false;
@@ -413,9 +429,15 @@ function wireUi() {
     prefs.save = state.save?.id;
     state.world = null;
     savePrefs();
-    loadSaves();
+    loadSaves().then(() => showInventory(document.body.classList.contains("mode-inventory"), state.save, prefs.character));
   });
   $("rescan").addEventListener("click", () => loadSaves());
+  $("tab-map").addEventListener("click", () => setMode("map"));
+  $("tab-inventory").addEventListener("click", () => setMode("inventory"));
+  window.addEventListener("pagehide", () => {
+    prefs.character = selectedCharacter();
+    savePrefs();
+  });
   $("terrain-toggle").addEventListener("change", (event) => {
     const terrain = state.layers.find((layer) => layer.kind === "terrain");
     if (!terrain) return;
@@ -478,7 +500,7 @@ function wireUi() {
   $("open-panel").addEventListener("click", () => document.body.classList.add("panel-open"));
   $("close-panel").addEventListener("click", () => document.body.classList.remove("panel-open"));
   window.addEventListener("keydown", (event) => {
-    if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey) return;
+    if (event.target instanceof HTMLInputElement || event.ctrlKey || event.metaKey || document.body.classList.contains("mode-inventory")) return;
     if (event.key === "0") viewport.fit(layerBounds(drawOrder()));
     if (event.key === "/") {
       event.preventDefault();

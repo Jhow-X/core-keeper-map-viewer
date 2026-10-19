@@ -176,6 +176,7 @@ export class Viewport {
     });
     window.addEventListener("keydown", (event) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.ctrlKey || event.metaKey) return;
+      if (!this.canvas.offsetParent) return; // map hidden (inventory editor)
       const step = 80;
       const actions = {
         "+": () => this.zoomBy(1.5), "=": () => this.zoomBy(1.5), "-": () => this.zoomBy(1 / 1.5),

@@ -83,10 +83,23 @@ class World:
 
 
 @dataclass
+class Character:
+    """A character save, saves/<number>.json."""
+
+    number: int
+    name: str
+    path: Path
+
+    def to_json(self) -> dict:
+        return {"number": self.number, "name": self.name, "mtime": self.path.stat().st_mtime if self.path.exists() else None}
+
+
+@dataclass
 class SaveDir:
     id: str
     path: Path
     worlds: list[World]
+    characters: list[Character] = field(default_factory=list)
 
     def world(self, key: str) -> World | None:
         return next((world for world in self.worlds if world.key == key), None)
@@ -98,8 +111,16 @@ class SaveDir:
                     return source
         return None
 
+    def character(self, number: int) -> Character | None:
+        return next((character for character in self.characters if character.number == number), None)
+
     def to_json(self) -> dict:
-        return {"id": self.id, "path": str(self.path), "worlds": [world.to_json() for world in self.worlds]}
+        return {
+            "id": self.id,
+            "path": str(self.path),
+            "worlds": [world.to_json() for world in self.worlds],
+            "characters": [character.to_json() for character in self.characters],
+        }
 
 
 def default_roots() -> list[Path]:
@@ -235,6 +256,13 @@ def load_save_dir(save_id: str, path: Path) -> SaveDir:
         world.maps.append(MapSource(f"server:{slot}", "server", "Mapa do mundo (compartilhado)", map_path))
 
     characters = {number: save_path for number, save_path in numbered_files(path / "saves", ".json")}
+    character_list = []
+    for number, save_path in characters.items():
+        try:
+            name = character_name(read_json(save_path))
+        except (OSError, ValueError):
+            name = ""
+        character_list.append(Character(number, name or f"Personagem {number}", save_path))
     maps_dir = path / "maps"
     for folder in sorted(maps_dir.iterdir() if maps_dir.is_dir() else [], key=lambda p: (len(p.name), p.name)):
         if not folder.name.isdigit():
@@ -264,7 +292,7 @@ def load_save_dir(save_id: str, path: Path) -> SaveDir:
             world.maps.append(MapSource(f"char:{character}:{server}", "character", label, map_path))
 
     ordered = sorted(worlds.values(), key=lambda w: (not w.local, w.slot if w.slot is not None else 0, w.name))
-    return SaveDir(save_id, path, ordered)
+    return SaveDir(save_id, path, ordered, character_list)
 
 
 def load_map(path: Path) -> list[dict]:

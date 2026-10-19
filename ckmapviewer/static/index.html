@@ -19,7 +19,12 @@
       <button id="close-panel" class="icon-button only-narrow" aria-label="Fechar painel">✕</button>
     </header>
 
-    <section>
+    <nav class="tabs" role="tablist" aria-label="Ferramenta">
+      <button type="button" role="tab" id="tab-map" aria-selected="true">Mapa</button>
+      <button type="button" role="tab" id="tab-inventory" aria-selected="false">Inventário</button>
+    </nav>
+
+    <section class="map-only">
       <div class="section-head">
         <h2>Mundos</h2>
         <button id="rescan" class="icon-button" title="Procurar os saves de novo" aria-label="Procurar os saves de novo">⟳</button>
@@ -28,7 +33,27 @@
       <ul id="worlds" class="worlds"></ul>
     </section>
 
-    <section id="layers-section" hidden>
+    <section class="inv-only">
+      <div class="section-head">
+        <h2>Personagens</h2>
+        <button id="inv-reload" class="icon-button" title="Ler o personagem de novo" aria-label="Ler o personagem de novo">⟳</button>
+      </div>
+      <ul id="characters" class="worlds"></ul>
+    </section>
+
+    <section class="inv-only" id="slot-section">
+      <h2>Espaço selecionado</h2>
+      <div id="slot-editor" class="slot-editor"></div>
+    </section>
+
+    <section class="inv-only">
+      <h2 id="catalog-title">Adicionar item</h2>
+      <input type="search" id="item-search" placeholder="Nome do item (em português ou inglês)" autocomplete="off" aria-label="Buscar item">
+      <p id="catalog-hint" class="muted small"></p>
+      <ul id="catalog" class="catalog"></ul>
+    </section>
+
+    <section id="layers-section" class="map-only" hidden>
       <h2>Camadas</h2>
       <div id="terrain-controls" hidden>
         <label class="layer-row strong">
@@ -44,13 +69,13 @@
       <ul id="layers" class="layers"></ul>
     </section>
 
-    <section id="search-section" hidden>
+    <section id="search-section" class="map-only" hidden>
       <h2>Buscar no mapa</h2>
       <input type="search" id="search" placeholder="Chefe, marco, baú, mercador…" autocomplete="off" aria-label="Buscar no mapa">
       <ul id="search-results" class="results"></ul>
     </section>
 
-    <section id="legend-section" hidden>
+    <section id="legend-section" class="map-only" hidden>
       <div class="section-head">
         <h2>Legenda</h2>
         <button id="legend-all" class="small-button">Mostrar tudo</button>
@@ -60,7 +85,7 @@
       <ul id="biomes" class="biomes"></ul>
     </section>
 
-    <section id="view-section" hidden>
+    <section id="view-section" class="map-only" hidden>
       <h2>Visualização</h2>
       <div class="segmented" role="radiogroup" aria-label="Cores">
         <label><input type="radio" name="mode" value="color" checked><span>Cores do jogo</span></label>
@@ -74,7 +99,7 @@
       <label class="check"><input type="checkbox" id="auto-refresh"> Atualizar quando o jogo salvar</label>
     </section>
 
-    <section id="timeline-section" hidden>
+    <section id="timeline-section" class="map-only" hidden>
       <div class="section-head">
         <h2>Linha do tempo</h2>
         <button id="play" class="small-button">▶ Reproduzir</button>
@@ -83,7 +108,7 @@
       <p id="timeline-date" class="muted small"></p>
     </section>
 
-    <section id="export-section" hidden>
+    <section id="export-section" class="map-only" hidden>
       <h2>Exportar imagem</h2>
       <div class="row">
         <select id="export-scale" aria-label="Tamanho">
@@ -97,10 +122,25 @@
       <label class="check"><input type="checkbox" id="export-markers" checked> Incluir marcadores</label>
     </section>
 
-    <footer id="status" class="muted" role="status"></footer>
+    <footer id="status" class="muted map-only" role="status"></footer>
   </aside>
 
-  <main id="viewport">
+  <main id="inventory-view" class="inv-only">
+    <header class="inv-bar">
+      <button id="open-panel-inv" class="floating-inline only-narrow">☰</button>
+      <div class="inv-title">
+        <h2 id="inv-name">Inventário</h2>
+        <p id="inv-status" class="muted small"></p>
+      </div>
+      <button id="inv-revert" class="small-button" disabled>Desfazer tudo</button>
+      <button id="inv-save" class="primary-button" disabled>Salvar no jogo</button>
+    </header>
+    <div id="inv-banners" class="banners"></div>
+    <div id="inv-body" class="inv-body"></div>
+    <div id="inv-tooltip" class="tooltip" hidden></div>
+  </main>
+
+  <main id="viewport" class="map-only">
     <canvas id="map"></canvas>
     <button id="open-panel" class="floating only-narrow">☰ Mapa</button>
     <div id="tooltip" class="tooltip" hidden></div>
